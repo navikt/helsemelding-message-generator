@@ -44,13 +44,8 @@ class JsonDialogMessageGenerator(
         )
 
     internal suspend fun publishNext() {
-        val uuid = Uuid.random()
-        val validJson = json.encodeToString(OutgoingDialogMessage.serializer(), buildMessage(uuid))
-        when (random.nextInt(10)) {
-            0 -> messagePublisher.publish(uuid.toString(), "{ invalid json {{{")
-            1 -> messagePublisher.publish(uuid.toString(), """{"foo": "bar"}""")
-            2 -> messagePublisher.publishWithoutHeader(uuid.toString(), validJson)
-            else -> messagePublisher.publish(uuid.toString(), validJson)
-        }
+        val uuid = Uuid.random().toString()
+        val validJson = json.encodeToString(OutgoingDialogMessage.serializer(), buildMessage())
+        messagePublisher.publish(uuid, validJson)
     }
 }
