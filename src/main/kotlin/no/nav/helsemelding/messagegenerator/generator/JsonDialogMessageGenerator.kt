@@ -35,7 +35,8 @@ class JsonDialogMessageGenerator(
         OutgoingDialogMessage(
             version = 1,
             id = id,
-            patientIdent = patientIdents.random(),
+//            patientIdent = patientIdents.random(),
+            patientIdent = "22775035246", // Pridok
 //            providerId = "19768e29-1406-412e-8be2-5b095cf8a1f8", // WebMed: HER-id: 8144630
             providerId = "2e8cc142-5fa1-4f74-8188-02722ab171a7", // Pridok: HER-id: 8144081
             conversationReference = null,
