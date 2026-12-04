@@ -36,7 +36,8 @@ class JsonDialogMessageGenerator(
             version = 1,
             id = id,
             patientIdent = patientIdents.random(),
-            providerId = "19768e29-1406-412e-8be2-5b095cf8a1f8", // HER-id: 8144630
+//            providerId = "19768e29-1406-412e-8be2-5b095cf8a1f8", // WebMed: HER-id: 8144630
+            providerId = "2e8cc142-5fa1-4f74-8188-02722ab171a7", // Pridok: HER-id: 8144081
             conversationReference = null,
             type = OutgoingDialogMessageType.PATIENT_REQUEST,
             message = "Dette er en testmelding fra Nav til WebMed via EDI 2.0",
