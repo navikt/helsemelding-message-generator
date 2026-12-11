@@ -149,4 +149,4 @@ one second apart.
 | `GET /generate/json-dialog-messages?count={count}` | Generate JSON dialog messages |
 | `GET /generate/xml-dialog-messages?count={count}` | Generate XML dialog messages |
 | `GET /generate/incoming-messages?count={count}` | Generate incoming messages |
-| `POST /generate/incoming-edi1-messages` | Send one incoming EDI 1.0 test message with a PDF |
+| `GET /generate/incoming-edi1-messages?count={count}` | Generate incoming EDI 1.0 messages |
