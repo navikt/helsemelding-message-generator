@@ -5,6 +5,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import kotlinx.serialization.json.Json
 import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessage
+import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType
 import no.nav.helsemelding.messagegenerator.publisher.CapturingPublisher
 import no.nav.helsemelding.messagegenerator.publisher.FakeDialogMessagePublisher
 import no.nav.helsemelding.messagegenerator.publisher.MessagePublisher
@@ -18,7 +19,7 @@ private class FixedRandom(private val bits: Int) : Random() {
 class JsonDialogMessageGeneratorSpec : StringSpec(
     {
         "Generates a valid OutgoingDialogMessage" {
-            val message = generator(Random.Default).buildMessage(Uuid.random())
+            val message = generator(Random.Default).buildMessage(Uuid.random(), OutgoingDialogMessageType.PATIENT_REQUEST)
 
             message.version shouldBe 1
             message.patientIdent shouldBe "01449105539"
@@ -67,6 +68,25 @@ class JsonDialogMessageGeneratorSpec : StringSpec(
             decoded.patientIdent shouldBe "01449105539"
             decoded.providerId shouldBe "d5741bae-3fc2-420d-ac82-055ffd7c4cb4"
             decoded.message shouldBe "Test message"
+        }
+
+        "buildMessage changes only the type for supported on-demand messages" {
+            val generator = generator(FixedRandom(1))
+            val id = Uuid.parse("12345678-1234-1234-1234-123456789abc")
+            val reference = generator.buildMessage(id, OutgoingDialogMessageType.PATIENT_REQUEST)
+
+            listOf(
+                OutgoingDialogMessageType.MEETING_INVITATION_2,
+                OutgoingDialogMessageType.PATIENT_REQUEST,
+                OutgoingDialogMessageType.NAV_INFORMATION
+            ).forEach { type ->
+                val message = generator.buildMessage(id, type)
+
+                message.id shouldBe id
+                message.type shouldBe type
+                message.attachment shouldBe null
+                message.copy(type = OutgoingDialogMessageType.PATIENT_REQUEST) shouldBe reference
+            }
         }
     }
 )

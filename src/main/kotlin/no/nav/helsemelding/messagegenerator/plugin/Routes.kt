@@ -3,6 +3,7 @@ package no.nav.helsemelding.messagegenerator.plugin
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.Route
@@ -17,6 +18,7 @@ import no.nav.helsemelding.messagegenerator.generator.Edi1MessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.IncomingMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.JsonDialogMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.XmlDialogMessageGenerator
+import no.nav.helsemelding.messagegenerator.model.OutgoingDialogMessagesRequest
 import no.nav.helsemelding.messagegenerator.scheduler.SchedulerService
 import kotlin.time.Duration.Companion.seconds
 
@@ -94,6 +96,25 @@ fun Route.externalRoutes(
             }
 
             call.respondText("Published $published json dialog messages.")
+        }
+
+        post("/json-dialog-messages") {
+            val request = call.receive<OutgoingDialogMessagesRequest>()
+            if (request.type !in JsonDialogMessageGenerator.supportedTypes) {
+                call.respondText(
+                    "Invalid type. Specify exactly one of: ${JsonDialogMessageGenerator.supportedTypeNames}.",
+                    status = HttpStatusCode.BadRequest
+                )
+                return@post
+            }
+
+            jsonDialogMessageGenerator.publishNext(
+                type = request.type,
+                patientIdent = request.patientIdent,
+                providerId = request.providerId,
+                message = request.message
+            )
+            call.respondText("Published 1 JSON dialog message.")
         }
 
         get("/incoming-messages") {
