@@ -110,8 +110,22 @@ fun Route.externalRoutes(
             call.respondText("Published $published incoming messages.")
         }
 
-        post("/incoming-edi1-messages") {
-            call.respond(edi1MessageGenerator.generateMessageWithAttachment())
+        get("/incoming-edi1-messages") {
+            var count = call.request.queryParameters["count"]?.toIntOrNull() ?: 1
+            if (count > 100) count = 100
+
+            var published = 0
+            repeat(count) {
+                val status = edi1MessageGenerator.generateMessageWithAttachment()
+                if (status != HttpStatusCode.Accepted) {
+                    call.respond(status)
+                    return@get
+                }
+                published++
+                if (it < count - 1) delay(1000)
+            }
+
+            call.respondText("Published $published incoming EDI 1.0 messages.")
         }
     }
 

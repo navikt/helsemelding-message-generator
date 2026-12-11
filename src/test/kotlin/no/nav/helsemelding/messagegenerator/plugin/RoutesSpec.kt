@@ -94,7 +94,7 @@ class RoutesSpec : StringSpec({
         }
     }
 
-    "POST /generate/incoming-edi1-messages sends one message with a PDF while scheduling is off" {
+    "/generate/incoming-edi1-messages endpoint triggers incoming EDI 1.0 message generation with PDF attachments" {
         val engine = MockEngine { request ->
             val body = request.body
             check(body is TextContent)
@@ -103,19 +103,32 @@ class RoutesSpec : StringSpec({
         }
         HttpClient(engine).use { inboundClient ->
             routesTestApplication(enableSchedulers = false, inboundClient = inboundClient) { client ->
-                client.post("/generate/incoming-edi1-messages").status shouldBe HttpStatusCode.Accepted
-                engine.requestHistory.size shouldBe 1
+                val testCases = listOf(
+                    "/generate/incoming-edi1-messages" to 1,
+                    "/generate/incoming-edi1-messages?count=3" to 3,
+                    "/generate/incoming-edi1-messages?count=0" to 0
+                )
+
+                testCases.forEach { (urlString, messageCount) ->
+                    val requestsBefore = engine.requestHistory.size
+                    val response = client.get(urlString)
+
+                    response.status shouldBe HttpStatusCode.OK
+                    response.bodyAsText() shouldBe "Published $messageCount incoming EDI 1.0 messages."
+                    engine.requestHistory.size - requestsBefore shouldBe messageCount
+                }
             }
         }
     }
 
-    "POST /generate/incoming-edi1-messages forwards the inbound error status without a body" {
+    "/generate/incoming-edi1-messages endpoint stops on the first inbound error and forwards its status" {
         val engine = MockEngine { respond("", HttpStatusCode.UnsupportedMediaType) }
         HttpClient(engine).use { inboundClient ->
             routesTestApplication(enableSchedulers = false, inboundClient = inboundClient) { client ->
-                val response = client.post("/generate/incoming-edi1-messages")
+                val response = client.get("/generate/incoming-edi1-messages?count=3")
                 response.status shouldBe HttpStatusCode.UnsupportedMediaType
                 response.bodyAsText() shouldBe ""
+                engine.requestHistory.size shouldBe 1
             }
         }
     }
