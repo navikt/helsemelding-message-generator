@@ -4,8 +4,11 @@ import com.sksamuel.hoplite.Masked
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
@@ -13,6 +16,7 @@ import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -21,6 +25,7 @@ import io.micrometer.prometheus.PrometheusMeterRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import no.nav.helsemelding.messagegenerator.config
 import no.nav.helsemelding.messagegenerator.config.Config
 import no.nav.helsemelding.messagegenerator.config.EdiAdapter
 import no.nav.helsemelding.messagegenerator.config.IncomingMessages
@@ -30,6 +35,7 @@ import no.nav.helsemelding.messagegenerator.config.Scope
 import no.nav.helsemelding.messagegenerator.config.Server
 import no.nav.helsemelding.messagegenerator.config.TopicConfig
 import no.nav.helsemelding.messagegenerator.config.Topics
+import no.nav.helsemelding.messagegenerator.generator.Edi1MessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.FakeEdiAdapterClient
 import no.nav.helsemelding.messagegenerator.generator.IncomingMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.JsonDialogMessageGenerator
@@ -88,6 +94,32 @@ class RoutesSpec : StringSpec({
         }
     }
 
+    "POST /generate/incoming-edi1-messages sends one message with a PDF while scheduling is off" {
+        val engine = MockEngine { request ->
+            val body = request.body
+            check(body is TextContent)
+            body.text shouldContain "<MimeType>application/pdf</MimeType>"
+            respond("", HttpStatusCode.Accepted)
+        }
+        HttpClient(engine).use { inboundClient ->
+            routesTestApplication(enableSchedulers = false, inboundClient = inboundClient) { client ->
+                client.post("/generate/incoming-edi1-messages").status shouldBe HttpStatusCode.Accepted
+                engine.requestHistory.size shouldBe 1
+            }
+        }
+    }
+
+    "POST /generate/incoming-edi1-messages forwards the inbound error status without a body" {
+        val engine = MockEngine { respond("", HttpStatusCode.UnsupportedMediaType) }
+        HttpClient(engine).use { inboundClient ->
+            routesTestApplication(enableSchedulers = false, inboundClient = inboundClient) { client ->
+                val response = client.post("/generate/incoming-edi1-messages")
+                response.status shouldBe HttpStatusCode.UnsupportedMediaType
+                response.bodyAsText() shouldBe ""
+            }
+        }
+    }
+
     "/scheduler/status endpoint returns json payload" {
         routesTestApplication { client ->
             val response = client.get("/scheduler/status") {
@@ -112,6 +144,10 @@ class RoutesSpec : StringSpec({
             incomingMessagesScheduler.shouldNotBeNull()
             incomingMessagesScheduler.enabled shouldBe true
             incomingMessagesScheduler.interval shouldBe 4.minutes
+
+            val edi1Scheduler = statusResponse.getValue("edi1IncomingMessages")
+            edi1Scheduler.enabled shouldBe false
+            edi1Scheduler.interval shouldBe 5.minutes
         }
     }
 
@@ -200,7 +236,9 @@ class RoutesSpec : StringSpec({
                 listOf("/scheduler/json-dialog-messages/interval", 0),
                 listOf("/scheduler/json-dialog-messages/interval", -60),
                 listOf("/scheduler/incoming-messages/interval", 0),
-                listOf("/scheduler/incoming-messages/interval", -60)
+                listOf("/scheduler/incoming-messages/interval", -60),
+                listOf("/scheduler/incoming-edi1-messages/interval", 0),
+                listOf("/scheduler/incoming-edi1-messages/interval", -60)
             )
 
             testCases.forEach { (intervalEndpoint, intervalSeconds) ->
@@ -215,9 +253,16 @@ class RoutesSpec : StringSpec({
 
 private fun routesTestApplication(
     enableSchedulers: Boolean = true,
+    inboundClient: HttpClient? = null,
     testBlock: suspend ApplicationTestBuilder.(client: HttpClient) -> Unit
 ) = testApplication {
-    val schedulerService: SchedulerService = testSchedulerService(enableSchedulers)
+    val client = createClient {
+        install(ContentNegotiation) {
+            json()
+        }
+    }
+    val edi1MessageGenerator = Edi1MessageGenerator(inboundClient ?: client)
+    val schedulerService = testSchedulerService(enableSchedulers, edi1MessageGenerator)
     application {
         configureContentNegotiation()
         configureRoutes(
@@ -230,20 +275,15 @@ private fun routesTestApplication(
                 names = listOf("Test Person"),
                 messages = listOf("Test message")
             ),
+            edi1MessageGenerator = edi1MessageGenerator,
             schedulerService = schedulerService
         )
-    }
-
-    val client = createClient {
-        install(ContentNegotiation) {
-            json()
-        }
     }
 
     testBlock(client)
 }
 
-private fun testSchedulerService(enableSchedulers: Boolean): SchedulerService {
+private fun testSchedulerService(enableSchedulers: Boolean, edi1MessageGenerator: Edi1MessageGenerator): SchedulerService {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val config = Config(
         server = Server(Port(8080), 1.minutes),
@@ -274,7 +314,8 @@ private fun testSchedulerService(enableSchedulers: Boolean): SchedulerService {
         incomingMessages = IncomingMessages(
             enabled = enableSchedulers,
             interval = 4.minutes
-        )
+        ),
+        edi1IncomingMessages = config().edi1IncomingMessages.copy(enabled = false)
     )
 
     return SchedulerService(
@@ -287,6 +328,7 @@ private fun testSchedulerService(enableSchedulers: Boolean): SchedulerService {
             template = "<MsgHead></MsgHead>",
             names = listOf("Test Person"),
             messages = listOf("Test message")
-        )
+        ),
+        edi1MessageGenerator = edi1MessageGenerator
     )
 }

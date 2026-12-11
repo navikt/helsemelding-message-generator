@@ -40,18 +40,24 @@ To read more about other types of messages see [Samhandling i pasientforløp](ht
 
 Incoming messages are messages that EPJ sends to NAV.
 In order to test the incoming message flow, the application also produces incoming messages.
-The application produces incoming messages based on the `dialogMessage.xml` template. The difference between the outgoing and incoming messages is that HER-id of the receiver and sender are swapped.
-Incoming messages are sent to NHN using EDI Adapter.
 
-### Incoming message with attachment
+### Incoming messages (EDI 2.0)
 
-Incoming messages can contain an attachment (50% chance).
-Attachment consists of 1-3 `attachment.xml` nodes.
+Incoming EDI 2.0 messages are generated from `incomingMessage.xml` and sent to NHN using EDI Adapter.
+The sender and receiver HER-ids are swapped compared with outgoing messages.
+Messages include 1-3 attachments from `attachment.xml` with 50% probability.
 
+### Incoming messages (EDI 1.0)
+
+Incoming EDI 1.0 messages use the same `incomingMessage.xml` template.
+They are posted as `application/xml` to the Inbound Message Service (`POST /api/v1/messages`).
+The first scheduled message includes a PDF, and later messages alternate between including and omitting it.
+Each dialog text contains a unique test reference to avoid duplicate rejection.
 
 ### Configuration
 
 Relevant configuration for adjusting the frequency and toggling schedulers on/off.
+The EDI 1.0 scheduler is disabled by default.
 
 | Property | Description                        | Type     |
 |----------|------------------------------------|----------|
@@ -91,6 +97,11 @@ Example response:
         "enabled": true,
         "interval": "PT5M",
         "lastRunAt": "2026-08-14T12:55:00Z"
+    },
+    "edi1IncomingMessages": {
+        "enabled": false,
+        "interval": "PT5M",
+        "lastRunAt": null
     }
 }
 ```
@@ -119,14 +130,23 @@ Example response:
 | `POST /scheduler/incoming-messages/stop` | Disable incoming message generation |
 | `POST /scheduler/incoming-messages/interval/{seconds}` | Update interval (positive integer) |
 
+### Incoming EDI 1.0 message scheduler
+
+| Endpoint | Description |
+|---|---|
+| `POST /scheduler/incoming-edi1-messages/start` | Enable EDI 1.0 message generation |
+| `POST /scheduler/incoming-edi1-messages/stop` | Disable EDI 1.0 message generation |
+| `POST /scheduler/incoming-edi1-messages/interval/{seconds}` | Update interval (positive integer) |
+
 ## Generating messages on demand
 
 The service exposes endpoints for generating messages on demand.
-You can specify the number of messages using the `count` query parameter (default: 1, max: 100).
-Messages are generated with 1 second interval.
+The GET endpoints accept a `count` query parameter (default: 1, max: 100) and generate messages
+one second apart.
 
 | Endpoint | Description |
 |---|---|
 | `GET /generate/json-dialog-messages?count={count}` | Generate JSON dialog messages |
 | `GET /generate/xml-dialog-messages?count={count}` | Generate XML dialog messages |
 | `GET /generate/incoming-messages?count={count}` | Generate incoming messages |
+| `POST /generate/incoming-edi1-messages` | Send one incoming EDI 1.0 test message with a PDF |

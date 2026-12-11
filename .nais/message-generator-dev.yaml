@@ -66,9 +66,10 @@ spec:
       rules:
         - application: edi-adapter
           cluster: dev-gcp
+        - application: inbound-message-service
+          cluster: dev-gcp
     inbound:
       rules:
         - application: azure-token-generator
           namespace: aura
           cluster: dev-gcp
-  env:

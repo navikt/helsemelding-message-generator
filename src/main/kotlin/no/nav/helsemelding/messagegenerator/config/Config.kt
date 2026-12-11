@@ -11,7 +11,8 @@ data class Config(
     val server: Server,
     val kafka: Kafka,
     val ediAdapter: EdiAdapter,
-    val incomingMessages: IncomingMessages
+    val incomingMessages: IncomingMessages,
+    val edi1IncomingMessages: Edi1IncomingMessages
 )
 
 data class Server(
@@ -100,6 +101,13 @@ data class EdiAdapter(
 data class IncomingMessages(
     val enabled: Boolean,
     val interval: Duration
+)
+
+data class Edi1IncomingMessages(
+    val enabled: Boolean,
+    val interval: Duration,
+    val url: String,
+    val scope: Scope
 )
 
 @JvmInline
