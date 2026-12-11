@@ -4,10 +4,8 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.ktor.http.ContentType
 import no.nav.helsemelding.ediadapter.client.EdiAdapterClient
 import no.nav.helsemelding.ediadapter.model.PostMessageRequest
-import no.nav.helsemelding.messagegenerator.util.nowWithOffset
 import no.nav.helsemelding.messagegenerator.util.readFileToList
 import no.nav.helsemelding.messagegenerator.util.readFileToString
-import no.nav.helsemelding.messagegenerator.util.replaceInTemplate
 import java.util.Base64
 import kotlin.collections.orEmpty
 import kotlin.random.Random
@@ -18,27 +16,24 @@ private const val BASE64_ENCODING = "base64"
 
 class IncomingMessageGenerator(
     private val ediAdapterClient: EdiAdapterClient,
-    private val template: String = readFileToString("templates/incomingMessage.xml") ?: "",
-    private val attachmentTemplate: String = readFileToString("templates/attachment.xml") ?: "",
+    template: String = readFileToString("templates/incomingMessage.xml") ?: "",
+    attachmentTemplate: String = readFileToString("templates/attachment.xml") ?: "",
     private val names: List<String> = readFileToList("names.txt").orEmpty(),
     private val messages: List<String> = readFileToList("messages.txt").orEmpty()
 ) {
+    private val messageTemplate = IncomingMessageTemplate(template, attachmentTemplate)
+
     suspend fun generateIncomingMessage(
         addAttachments: Boolean = addAttachmentsRandomly(),
         attachmentsCount: Int = Random.nextInt(1, 4)
     ) {
         val messageId = Uuid.random().toString()
-        val params = mapOf(
-            "{genDate}" to nowWithOffset(),
-            "{messageId}" to messageId,
-            "{senderHerId}" to EPJ_HERID,
-            "{receiverHerId}" to FAGSYSTEM_HERID,
-            "{patientName}" to names.random(),
-            "{message}" to messages.random(),
-            "{attachments}" to createAttachmentsXml(addAttachments, attachmentsCount)
+        val xml = messageTemplate.render(
+            messageId = messageId,
+            patientName = names.random(),
+            message = messages.random(),
+            attachmentsCount = if (addAttachments) attachmentsCount else 0
         )
-
-        val xml = replaceInTemplate(template, params)
 
         ediAdapterClient.postMessage(xml.toPostMessageRequest())
             .onRight { metadata ->
@@ -58,28 +53,6 @@ class IncomingMessageGenerator(
         contentType = ContentType.Application.Xml.toString(),
         contentTransferEncoding = BASE64_ENCODING
     )
-
-    private fun createAttachmentsXml(
-        addAttachments: Boolean,
-        attachmentsCount: Int
-    ): String {
-        if (!addAttachments) {
-            return ""
-        }
-
-        return (1..attachmentsCount)
-            .joinToString(separator = "\n") { index ->
-                createAttachmentXml(index)
-            }
-    }
-
-    private fun createAttachmentXml(index: Int): String {
-        val params = mapOf(
-            "{index}" to index.toString()
-        )
-
-        return replaceInTemplate(attachmentTemplate, params)
-    }
 
     private fun addAttachmentsRandomly() = Random.nextInt(0, 2) == 1
 }

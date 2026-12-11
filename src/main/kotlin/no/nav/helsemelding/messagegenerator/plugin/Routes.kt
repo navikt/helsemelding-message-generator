@@ -13,6 +13,7 @@ import io.ktor.server.routing.routing
 import io.micrometer.prometheus.PrometheusMeterRegistry
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import no.nav.helsemelding.messagegenerator.generator.Edi1MessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.IncomingMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.JsonDialogMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.XmlDialogMessageGenerator
@@ -26,6 +27,7 @@ fun Application.configureRoutes(
     xmlDialogMessageGenerator: XmlDialogMessageGenerator,
     jsonDialogMessageGenerator: JsonDialogMessageGenerator,
     incomingMessageGenerator: IncomingMessageGenerator,
+    edi1MessageGenerator: Edi1MessageGenerator,
     schedulerService: SchedulerService
 ) {
     routing {
@@ -34,6 +36,7 @@ fun Application.configureRoutes(
             xmlDialogMessageGenerator,
             jsonDialogMessageGenerator,
             incomingMessageGenerator,
+            edi1MessageGenerator,
             schedulerService
         )
     }
@@ -57,6 +60,7 @@ fun Route.externalRoutes(
     xmlDialogMessageGenerator: XmlDialogMessageGenerator,
     jsonDialogMessageGenerator: JsonDialogMessageGenerator,
     incomingMessageGenerator: IncomingMessageGenerator,
+    edi1MessageGenerator: Edi1MessageGenerator,
     schedulerService: SchedulerService
 ) {
     route("/generate") {
@@ -105,6 +109,10 @@ fun Route.externalRoutes(
 
             call.respondText("Published $published incoming messages.")
         }
+
+        post("/incoming-edi1-messages") {
+            call.respond(edi1MessageGenerator.generateMessageWithAttachment())
+        }
     }
 
     route("/scheduler") {
@@ -113,11 +121,13 @@ fun Route.externalRoutes(
                 val xmlDialogStatus = schedulerService.xmlDialogMessages.status()
                 val jsonDialogStatus = schedulerService.jsonDialogMessages.status()
                 val incomingStatus = schedulerService.incomingMessages.status()
+                val edi1IncomingStatus = schedulerService.edi1Messages.status()
                 call.respond(
                     mapOf(
                         "xmlDialogMessages" to xmlDialogStatus,
                         "jsonDialogMessages" to jsonDialogStatus,
-                        "incomingMessages" to incomingStatus
+                        "incomingMessages" to incomingStatus,
+                        "edi1IncomingMessages" to edi1IncomingStatus
                     )
                 )
             } catch (e: Exception) {
@@ -195,6 +205,30 @@ fun Route.externalRoutes(
                 schedulerService.incomingMessages.updateInterval(intervalSeconds.seconds)
 
                 call.respondText("Incoming messages scheduler interval updated to $intervalSeconds seconds.")
+            }
+        }
+
+        route("/incoming-edi1-messages") {
+            post("/start") {
+                schedulerService.edi1Messages.start()
+                call.respondText("Incoming EDI 1.0 messages scheduler started.")
+            }
+
+            post("/stop") {
+                schedulerService.edi1Messages.stop()
+                call.respondText("Incoming EDI 1.0 messages scheduler stopped.")
+            }
+
+            post("/interval/{intervalSeconds}") {
+                val intervalSeconds = call.parameters["intervalSeconds"]?.toLongOrNull()
+                if (intervalSeconds == null || intervalSeconds <= 0) {
+                    call.respondText("Invalid interval. Please provide a positive number of seconds.", status = HttpStatusCode.BadRequest)
+                    return@post
+                }
+
+                schedulerService.edi1Messages.updateInterval(intervalSeconds.seconds)
+
+                call.respondText("Incoming EDI 1.0 messages scheduler interval updated to $intervalSeconds seconds.")
             }
         }
     }

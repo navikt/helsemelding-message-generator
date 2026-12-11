@@ -10,6 +10,7 @@ import io.ktor.server.netty.Netty
 import io.ktor.utils.io.CancellationException
 import io.micrometer.prometheus.PrometheusMeterRegistry
 import kotlinx.coroutines.awaitCancellation
+import no.nav.helsemelding.messagegenerator.generator.Edi1MessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.IncomingMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.JsonDialogMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.XmlDialogMessageGenerator
@@ -36,13 +37,15 @@ fun main() = SuspendApp {
             val jsonDialogMessageGenerator = JsonDialogMessageGenerator(jsonDialogMessagePublisher)
 
             val incomingMessageGenerator = IncomingMessageGenerator(deps.ediAdapterClient)
+            val edi1MessageGenerator = Edi1MessageGenerator(deps.edi1HttpClient)
 
             val schedulerService = SchedulerService(
                 scope = scope,
                 config = config(),
                 xmlDialogMessageGenerator = xmlDialogMessageGenerator,
                 jsonDialogMessageGenerator = jsonDialogMessageGenerator,
-                incomingMessageGenerator = incomingMessageGenerator
+                incomingMessageGenerator = incomingMessageGenerator,
+                edi1MessageGenerator = edi1MessageGenerator
             )
 
             server(
@@ -54,6 +57,7 @@ fun main() = SuspendApp {
                     xmlDialogMessageGenerator,
                     jsonDialogMessageGenerator,
                     incomingMessageGenerator,
+                    edi1MessageGenerator,
                     schedulerService
                 )
             )
@@ -71,6 +75,7 @@ internal fun messageGeneratorModule(
     xmlDialogMessageGenerator: XmlDialogMessageGenerator,
     jsonDialogMessageGenerator: JsonDialogMessageGenerator,
     incomingMessageGenerator: IncomingMessageGenerator,
+    edi1MessageGenerator: Edi1MessageGenerator,
     schedulerService: SchedulerService
 ): Application.() -> Unit {
     return {
@@ -81,6 +86,7 @@ internal fun messageGeneratorModule(
             xmlDialogMessageGenerator,
             jsonDialogMessageGenerator,
             incomingMessageGenerator,
+            edi1MessageGenerator,
             schedulerService
         )
     }

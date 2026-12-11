@@ -2,6 +2,7 @@ package no.nav.helsemelding.messagegenerator.scheduler
 
 import kotlinx.coroutines.CoroutineScope
 import no.nav.helsemelding.messagegenerator.config.Config
+import no.nav.helsemelding.messagegenerator.generator.Edi1MessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.IncomingMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.JsonDialogMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.XmlDialogMessageGenerator
@@ -11,7 +12,8 @@ class SchedulerService(
     config: Config,
     xmlDialogMessageGenerator: XmlDialogMessageGenerator,
     jsonDialogMessageGenerator: JsonDialogMessageGenerator,
-    incomingMessageGenerator: IncomingMessageGenerator
+    incomingMessageGenerator: IncomingMessageGenerator,
+    edi1MessageGenerator: Edi1MessageGenerator
 ) {
     val xmlDialogMessages = ManagedScheduler(
         name = "xml-dialog-messages",
@@ -43,9 +45,18 @@ class SchedulerService(
         }
     )
 
+    val edi1Messages = ManagedScheduler(
+        name = "incoming-edi1-messages",
+        initialEnabled = config.edi1IncomingMessages.enabled,
+        initialInterval = config.edi1IncomingMessages.interval,
+        scope = scope,
+        action = edi1MessageGenerator::generateMessage
+    )
+
     suspend fun init() {
         xmlDialogMessages.init()
         jsonDialogMessages.init()
         incomingMessages.init()
+        edi1Messages.init()
     }
 }
