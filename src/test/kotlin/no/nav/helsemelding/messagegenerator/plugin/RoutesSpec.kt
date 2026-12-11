@@ -27,12 +27,12 @@ import io.micrometer.prometheus.PrometheusMeterRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import no.nav.helsemelding.messagegenerator.config
 import kotlinx.serialization.json.Json
 import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessage
 import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType
 import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType.NAV_INFORMATION
 import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType.PATIENT_REQUEST
+import no.nav.helsemelding.messagegenerator.config
 import no.nav.helsemelding.messagegenerator.config.Config
 import no.nav.helsemelding.messagegenerator.config.EdiAdapter
 import no.nav.helsemelding.messagegenerator.config.IncomingMessages
