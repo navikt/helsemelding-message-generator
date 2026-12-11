@@ -13,10 +13,12 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
+import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
@@ -25,6 +27,11 @@ import io.micrometer.prometheus.PrometheusMeterRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.serialization.json.Json
+import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessage
+import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType
+import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType.NAV_INFORMATION
+import no.nav.helsemelding.jsonschema.core.model.OutgoingDialogMessageType.PATIENT_REQUEST
 import no.nav.helsemelding.messagegenerator.config
 import no.nav.helsemelding.messagegenerator.config.Config
 import no.nav.helsemelding.messagegenerator.config.EdiAdapter
@@ -40,10 +47,13 @@ import no.nav.helsemelding.messagegenerator.generator.FakeEdiAdapterClient
 import no.nav.helsemelding.messagegenerator.generator.IncomingMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.JsonDialogMessageGenerator
 import no.nav.helsemelding.messagegenerator.generator.XmlDialogMessageGenerator
+import no.nav.helsemelding.messagegenerator.model.OutgoingDialogMessagesRequest
 import no.nav.helsemelding.messagegenerator.model.SchedulerStatus
+import no.nav.helsemelding.messagegenerator.publisher.CapturingPublisher
 import no.nav.helsemelding.messagegenerator.publisher.FakeDialogMessagePublisher
 import no.nav.helsemelding.messagegenerator.scheduler.SchedulerService
 import kotlin.time.Duration.Companion.minutes
+import kotlin.uuid.Uuid
 
 class RoutesSpec : StringSpec({
     "/generate/xml-dialog-messages endpoint triggers dialog message generation" {
@@ -75,6 +85,124 @@ class RoutesSpec : StringSpec({
                 response.status shouldBe HttpStatusCode.OK
                 response.bodyAsText() shouldBe "Published $messageCount json dialog messages."
             }
+        }
+    }
+
+    "POST /generate/json-dialog-messages accepts each supported type" {
+        routesTestApplication { client ->
+            val bodies = listOf(
+                """{"type":"MEETING_INVITATION_2"}""",
+                """{"type":"PATIENT_REQUEST"}""",
+                """{"type":"NAV_INFORMATION"}"""
+            )
+            bodies.forEach { body ->
+                val response = client.post("/generate/json-dialog-messages?type=UNKNOWN&count=2") {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+
+                response.status shouldBe HttpStatusCode.OK
+                response.bodyAsText() shouldBe "Published 1 JSON dialog message."
+            }
+        }
+    }
+
+    "POST /generate/json-dialog-messages uses all defaults for an empty object" {
+        assertPublishedJsonDialogMessage(
+            body = "{}",
+            type = PATIENT_REQUEST,
+            patientIdent = FIXTURE_PATIENT_IDENT,
+            providerId = FIXTURE_PROVIDER_ID,
+            message = "This is a test message from Nav"
+        )
+    }
+
+    "POST /generate/json-dialog-messages uses defaults for null overrides in a typed request" {
+        assertPublishedJsonDialogMessage(
+            body = OutgoingDialogMessagesRequest(type = NAV_INFORMATION),
+            type = NAV_INFORMATION,
+            patientIdent = FIXTURE_PATIENT_IDENT,
+            providerId = FIXTURE_PROVIDER_ID,
+            message = "This is a test message from Nav"
+        )
+    }
+
+    "POST /generate/json-dialog-messages preserves text overrides and normalizes the provider UUID" {
+        assertPublishedJsonDialogMessage(
+            body = """{"type":"NAV_INFORMATION","patientIdent":" 00123 ","providerId":"A4716D8F-2910-42F8-BD88-3182B06EC9B8","message":"  First line\nSecond line  "}""",
+            type = NAV_INFORMATION,
+            patientIdent = " 00123 ",
+            providerId = "a4716d8f-2910-42f8-bd88-3182b06ec9b8",
+            message = "  First line\nSecond line  "
+        )
+    }
+
+    "POST /generate/json-dialog-messages uses fixture identifiers with a message override" {
+        assertPublishedJsonDialogMessage(
+            body = """{"type":"NAV_INFORMATION","message":"Please confirm the test appointment."}""",
+            type = NAV_INFORMATION,
+            patientIdent = FIXTURE_PATIENT_IDENT,
+            providerId = FIXTURE_PROVIDER_ID,
+            message = "Please confirm the test appointment."
+        )
+    }
+
+    "POST /generate/json-dialog-messages uses a fixture provider ID with a patient override" {
+        assertPublishedJsonDialogMessage(
+            body = """{"patientIdent":"00123"}""",
+            type = PATIENT_REQUEST,
+            patientIdent = "00123",
+            providerId = FIXTURE_PROVIDER_ID,
+            message = "This is a test message from Nav"
+        )
+    }
+
+    "POST /generate/json-dialog-messages uses a fixture patient ident with a provider override" {
+        assertPublishedJsonDialogMessage(
+            body = OutgoingDialogMessagesRequest(providerId = Uuid.parse("a4716d8f-2910-42f8-bd88-3182b06ec9b8")),
+            type = PATIENT_REQUEST,
+            patientIdent = FIXTURE_PATIENT_IDENT,
+            providerId = "a4716d8f-2910-42f8-bd88-3182b06ec9b8",
+            message = "This is a test message from Nav"
+        )
+    }
+
+    "POST /generate/json-dialog-messages rejects an empty or invalid provider UUID" {
+        routesTestApplication { client ->
+            listOf("", "not-a-uuid").forEach { providerId ->
+                val response = client.post("/generate/json-dialog-messages") {
+                    contentType(ContentType.Application.Json)
+                    setBody("""{"providerId":"$providerId"}""")
+                }
+
+                response.status shouldBe HttpStatusCode.BadRequest
+            }
+        }
+    }
+
+    "POST /generate/json-dialog-messages rejects a body that cannot be decoded" {
+        routesTestApplication { client ->
+            listOf("", "{", """{"count":2}""", """{"type":"UNKNOWN"}""").forEach { body ->
+                val response = client.post("/generate/json-dialog-messages") {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+
+                response.status shouldBe HttpStatusCode.BadRequest
+            }
+        }
+    }
+
+    "POST /generate/json-dialog-messages lists the supported types when the requested type is unsupported" {
+        routesTestApplication { client ->
+            val response = client.post("/generate/json-dialog-messages") {
+                contentType(ContentType.Application.Json)
+                setBody("""{"type":"FOLLOW_UP_PLAN"}""")
+            }
+
+            response.status shouldBe HttpStatusCode.BadRequest
+            val error = response.bodyAsText()
+            listOf("MEETING_INVITATION_2", "PATIENT_REQUEST", "NAV_INFORMATION").forEach { error shouldContain it }
         }
     }
 
@@ -264,9 +392,48 @@ class RoutesSpec : StringSpec({
     }
 })
 
+private const val FIXTURE_PATIENT_IDENT = "01449105539"
+private const val FIXTURE_PROVIDER_ID = "d5741bae-3fc2-420d-ac82-055ffd7c4cb4"
+
+private inline fun <reified T : Any> assertPublishedJsonDialogMessage(
+    body: T,
+    type: OutgoingDialogMessageType,
+    patientIdent: String,
+    providerId: String,
+    message: String
+) {
+    val publisher = CapturingPublisher()
+    val generator = JsonDialogMessageGenerator(
+        messagePublisher = publisher,
+        messages = listOf("Fixture message"),
+        patientIdents = listOf(FIXTURE_PATIENT_IDENT),
+        providerIds = listOf(FIXTURE_PROVIDER_ID)
+    )
+
+    routesTestApplication(jsonDialogMessageGenerator = generator) { client ->
+        val response = client.post("/generate/json-dialog-messages") {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+
+        response.status shouldBe HttpStatusCode.OK
+        response.bodyAsText() shouldBe "Published 1 JSON dialog message."
+
+        val call = publisher.calls.single()
+        call.withoutHeader shouldBe false
+        val payload = Json.decodeFromString(OutgoingDialogMessage.serializer(), call.value)
+        payload.type shouldBe type
+        payload.patientIdent shouldBe patientIdent
+        payload.providerId shouldBe providerId
+        payload.message shouldBe message
+        payload.attachment shouldBe null
+    }
+}
+
 private fun routesTestApplication(
     enableSchedulers: Boolean = true,
     inboundClient: HttpClient? = null,
+    jsonDialogMessageGenerator: JsonDialogMessageGenerator = JsonDialogMessageGenerator(FakeDialogMessagePublisher()),
     testBlock: suspend ApplicationTestBuilder.(client: HttpClient) -> Unit
 ) = testApplication {
     val client = createClient {
@@ -281,7 +448,7 @@ private fun routesTestApplication(
         configureRoutes(
             registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT),
             xmlDialogMessageGenerator = XmlDialogMessageGenerator(FakeDialogMessagePublisher()),
-            jsonDialogMessageGenerator = JsonDialogMessageGenerator(FakeDialogMessagePublisher()),
+            jsonDialogMessageGenerator = jsonDialogMessageGenerator,
             incomingMessageGenerator = IncomingMessageGenerator(
                 ediAdapterClient = FakeEdiAdapterClient(),
                 template = "<MsgHead></MsgHead>",
