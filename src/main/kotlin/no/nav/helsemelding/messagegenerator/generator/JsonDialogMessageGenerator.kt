@@ -31,26 +31,64 @@ class JsonDialogMessageGenerator(
             .flowOn(Dispatchers.IO)
             .launchIn(scope)
 
-    internal fun buildMessage(id: Uuid) =
-        OutgoingDialogMessage(
-            version = 1,
-            id = id,
-            patientIdent = patientIdents.random(),
-            providerId = providerIds.random(),
-            conversationReference = null,
-            type = OutgoingDialogMessageType.entries.random(),
-            message = messages.random(),
-            attachment = if (random.nextBoolean()) attachment else null
+    internal fun buildMessage(
+        id: Uuid,
+        type: OutgoingDialogMessageType,
+        attachment: String? = null,
+        patientIdent: String? = null,
+        providerId: Uuid? = null,
+        message: String? = null
+    ) = OutgoingDialogMessage(
+        version = 1,
+        id = id,
+        patientIdent = patientIdent ?: patientIdents.random(),
+        providerId = providerId?.toString() ?: providerIds.random(),
+        conversationReference = null,
+        type = type,
+        message = message ?: messages.random(),
+        attachment = attachment
+    )
+
+    suspend fun publishNext(
+        type: OutgoingDialogMessageType,
+        patientIdent: String? = null,
+        providerId: Uuid? = null,
+        message: String? = null
+    ) {
+        val uuid = Uuid.random()
+        val outgoingMessage = buildMessage(
+            id = uuid,
+            type = type,
+            patientIdent = patientIdent,
+            providerId = providerId,
+            message = message ?: "This is a test message from Nav"
         )
+        val validJson = json.encodeToString(OutgoingDialogMessage.serializer(), outgoingMessage)
+        messagePublisher.publish(uuid.toString(), validJson)
+    }
 
     internal suspend fun publishNext() {
         val uuid = Uuid.random()
-        val validJson = json.encodeToString(OutgoingDialogMessage.serializer(), buildMessage(uuid))
+        val message = buildMessage(
+            id = uuid,
+            type = OutgoingDialogMessageType.entries.random(),
+            attachment = if (random.nextBoolean()) attachment else null
+        )
+        val validJson = json.encodeToString(OutgoingDialogMessage.serializer(), message)
         when (random.nextInt(10)) {
             0 -> messagePublisher.publish(uuid.toString(), "{ invalid json {{{")
             1 -> messagePublisher.publish(uuid.toString(), """{"foo": "bar"}""")
             2 -> messagePublisher.publishWithoutHeader(uuid.toString(), validJson)
             else -> messagePublisher.publish(uuid.toString(), validJson)
         }
+    }
+
+    internal companion object {
+        val supportedTypes = setOf(
+            OutgoingDialogMessageType.MEETING_INVITATION_2,
+            OutgoingDialogMessageType.PATIENT_REQUEST,
+            OutgoingDialogMessageType.NAV_INFORMATION
+        )
+        val supportedTypeNames = supportedTypes.joinToString { it.name }
     }
 }

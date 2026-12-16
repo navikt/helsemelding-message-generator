@@ -141,12 +141,40 @@ Example response:
 ## Generating messages on demand
 
 The service exposes endpoints for generating messages on demand.
-The GET endpoints accept a `count` query parameter (default: 1, max: 100) and generate messages
-one second apart.
+GET requests accept a `count` query parameter (default: 1, max: 100) and wait one second between messages.
+POST always sends exactly one message.
 
 | Endpoint | Description |
 |---|---|
 | `GET /generate/json-dialog-messages?count={count}` | Generate JSON dialog messages |
+| `POST /generate/json-dialog-messages` | Publish one valid JSON dialog message of the requested type |
 | `GET /generate/xml-dialog-messages?count={count}` | Generate XML dialog messages |
 | `GET /generate/incoming-messages?count={count}` | Generate incoming messages |
 | `GET /generate/incoming-edi1-messages?count={count}` | Generate incoming EDI 1.0 messages |
+
+### POST: one typed JSON dialog message
+
+Send a JSON object with `Content-Type: application/json`. All fields are optional.
+`patientIdent` and `message` strings are used as-is.
+`providerId` must be a UUID string and is published in lowercase, hyphenated form.
+A `null` override is treated as omitted.
+
+| Field | Default when omitted |
+|---|---|
+| `type` | `PATIENT_REQUEST` |
+| `patientIdent` | A random entry from `patient-idents.txt` |
+| `providerId` | A random entry from `provider-ids.txt` |
+| `message` | `This is a test message from Nav` |
+
+Supported `type` values are case-sensitive: `MEETING_INVITATION_2`, `PATIENT_REQUEST`, and `NAV_INFORMATION`.
+Send `{}` to use all defaults. The default text applies only to POST; GET and scheduled messages still use random text from `messages.txt`.
+
+```http
+POST /generate/json-dialog-messages HTTP/1.1
+Content-Type: application/json
+
+{"type":"NAV_INFORMATION","providerId":"a4716d8f-2910-42f8-bd88-3182b06ec9b8","message":"Please confirm the test appointment."}
+```
+
+POST calls the publisher once with a valid message, the `sourceSystem` header, and no attachment.
+It returns `200 OK` with `Published 1 JSON dialog message.` after the call.
